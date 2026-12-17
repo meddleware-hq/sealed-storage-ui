@@ -1,5 +1,6 @@
 // Smoke tests of the built app (the e2e build: a mock wallet, a stub chain, a stand-in Seal controller): the shell mounts without an
 // uncaught error, and each tab does its job end to end against the stand-ins: seal and store, publish a pointer, decrypt.
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { E2E_GATES, E2E_GATE_OWNER } from '../src/e2e-data.js'
 import { BLOB_ID, BLOB_OBJECT, END_EPOCH, MANIFEST, confirm, decryptReady, disconnected, sealed, unlock } from './open.js'
@@ -54,6 +55,17 @@ test('decrypting reads the ciphertext back, asks the wallet to sign, and offers 
   await page.getByRole('button', { name: 'Decrypt', exact: true }).click()
   expect((await download).suggestedFilename()).toBe('notes.txt')
   await expect(page.getByText('Decrypted — download started.')).toBeVisible()
+})
+
+// The manifest leaves as the documented file (FU-0186): the same text the page shows, with its schema member, and only the known fields.
+test('the manifest downloads as a documented JSON file', async ({ page }) => {
+  await sealed(page)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download manifest (JSON)' }).click()])
+  expect(download.suggestedFilename()).toBe('notes.seal.json')
+  const doc = JSON.parse(readFileSync((await download.path()) ?? '', 'utf8')) as Record<string, unknown>
+  expect(doc.schema).toBe('meddleware.sealed-manifest/1')
+  expect(doc.blobId).toBe(BLOB_ID)
+  expect(Object.keys(doc).sort()).toEqual(['blobId', 'id', 'label', 'network', 'params', 'policyType', 'schema'])
 })
 
 // A manifest for another network is refused with the reason.

@@ -267,7 +267,7 @@ describe('F13: the Confirm step shows what the content is sealed to', () => {
 
 // A re-seal's result is shown on the Encrypt tab; already-current content is reported and left alone.
 describe('re-sealing', () => {
-  const manifest = JSON.stringify({ policyType: 'nft-gate', id: 'old', blobId: 'B1', network: 'testnet', params: { gateId: GATE }, label: 'notes.txt' })
+  const manifest = JSON.stringify({ policyType: 'nft-gate', id: 'a0', blobId: 'B1', network: 'testnet', params: { gateId: GATE }, label: 'notes.txt' })
 
   /** Mount the view, put the manifest into the Decrypt panel and move to its second step. */
   async function ready() {
@@ -283,11 +283,11 @@ describe('re-sealing', () => {
   // Shows the new manifest on the Encrypt tab, at its last step.
   it('shows the new manifest on the Encrypt tab, at its last step', async () => {
     const { t, panel } = await ready()
-    t.resealCiphertext.mockResolvedValue({ id: 'new', ciphertext: new Uint8Array([2]) })
+    t.resealCiphertext.mockResolvedValue({ id: 'a1', ciphertext: new Uint8Array([2]) })
     t.storeBlob.mockResolvedValue({ blobId: 'B2', endEpoch: 20 })
     await panel.reseal()
     await nextTick()
-    expect(t.wrapper.vm.result.manifest).toMatchObject({ id: 'new', blobId: 'B2', network: 'testnet', label: 'notes.txt', params: { gateId: GATE } })
+    expect(t.wrapper.vm.result.manifest).toMatchObject({ id: 'a1', blobId: 'B2', network: 'testnet', label: 'notes.txt', params: { gateId: GATE } })
     expect(t.wrapper.vm.tab).toBe('encrypt')
     expect(t.encryptPanel().step).toBe(2)
     expect(t.storeBlob.mock.calls[0][1].sendObjectTo).toBe('0xowner')

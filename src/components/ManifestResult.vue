@@ -2,9 +2,9 @@
 // What sealing produced: the manifest (needed to decrypt; it holds no secrets), how long the ciphertext is kept, and, for an access-gate
 // policy, the option to publish an on-chain pointer so the gate's pass-holders can find the content without the manifest being shared.
 import { computed } from 'vue'
-import { ExplorerLink, UiButton, UiCodeBlock } from '@meddleware/ui'
-import { buildPublishSealedContentTransaction } from '@meddleware/sealed-storage-client'
-import { safeFileName, suiExplorerUrl, triggerDownload } from '@meddleware/web-utils'
+import { ExplorerLink, UiButton, UiCodeBlock, UiExportButton } from '@meddleware/ui'
+import { buildPublishSealedContentTransaction, sealedManifestToJson } from '@meddleware/sealed-storage-client'
+import { safeFileName, suiExplorerUrl } from '@meddleware/web-utils'
 import { explorerNetwork } from '../config.js'
 import { useOperation } from '../composables/useOperation.js'
 import type { SealedResult } from '../types.js'
@@ -18,15 +18,10 @@ const emit = defineEmits<{ published: [digest: string] }>()
 const op = useOperation()
 const { account } = useWallet()
 // The manifest as pretty JSON, and whether a discovery pointer can be published (access-gate content only).
-const json = computed(() => JSON.stringify(props.result.manifest, null, 2))
+// The documented file (`meddleware.sealed-manifest/1`): what is shown below is exactly what is downloaded, and only the known fields are in it, never a key.
+const json = computed(() => sealedManifestToJson(props.result.manifest))
 // Only access-gate content can have a discovery pointer.
 const canPublish = computed(() => props.result.manifest.policyType === 'nft-gate')
-
-/** download(): save the manifest as a .seal.json file. */
-function download(): void {
-  const blob = new Blob([json.value], { type: 'application/json' })
-  triggerDownload(blob, `${safeFileName(props.result.manifest.label, 'sealed')}.seal.json`)
-}
 
 // Publish an on-chain discovery pointer (access-gate content only).
 /** publish(): publish an on-chain pointer so the gate's pass-holders can find the content; the wallet signs the transaction. */
@@ -57,7 +52,9 @@ function publish(): Promise<void> {
 <template>
   <UiCodeBlock label="Manifest — save this; it is required to decrypt (it holds no secrets)" :code="json" />
   <!-- Save the manifest to a file. -->
-  <p><UiButton variant="secondary" @click="download">Download manifest</UiButton></p>
+  <p>
+    <UiExportButton label="Download manifest (JSON)" :filename="`${safeFileName(result.manifest.label, 'sealed')}.seal.json`" mime="application/json" format="json" :build="() => json" />
+  </p>
 
   <!-- How long the ciphertext is stored, and how to keep it longer. -->
   <p class="lifetime">

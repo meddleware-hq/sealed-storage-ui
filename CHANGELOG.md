@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.0.58] - 2026-12-17
+
+### Changed
+- The manifest is shown and downloaded in the documented format (FU-0186): `sealedManifestToJson` writes the `meddleware.sealed-manifest/1` document (published at meddleware.dev/schemas) from the parsed manifest, so only the known fields are in it and no key can ride along; the same text is on screen and in the file. The button is the shared export button ("Download manifest (JSON)"). Older manifests without the `schema` member still unlock. Tests: the re-sealing fixtures use real hex identities, and an e2e downloads and reads the file.
+
 ## [0.0.57] - 2026-12-10
 
 - Moves to the republished testnet packages (`@meddleware/access-gate-client` 0.0.17, `@meddleware/sealed-storage-client` 0.0.30, FU-0244), `@meddleware/frontend-config` 0.0.21 with the documentation lint on, and Playwright 1.66 (FU-0152); the CI font step no longer needs python3.
