@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.0.59] - 2026-12-17
+
+### Changed
+- The runtime image moves to static-server 0.1.16 (Go 1.26.12): the 0.1.14 base carried five fixable HIGH stdlib advisories (CVE-2026-97044, -97047, -97048, -97049, -97053) that failed the release scan of the previous version. The previous tag of this app was published to the registries without its signature and is not deployed.
+
 ## [0.0.58] - 2026-12-17
 
 ### Changed
