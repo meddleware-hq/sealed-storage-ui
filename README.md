@@ -16,8 +16,8 @@ on-chain policy allows (e.g. they hold a valid gate pass, or the unlock time has
    committee of independent key servers releases key shares only if the on-chain `seal_approve`
    passes.
 
-The policies live in the [`sealed_storage`](https://github.com/meddleware-org/sealed-storage-sui) Move
-package; the client seam is [`@meddleware/sealed-storage-client`](https://github.com/meddleware-org/sealed-storage-client).
+The policies live in the [`sealed_storage`](https://github.com/meddleware-hq/sealed-storage-sui) Move
+package; the client seam is [`@meddleware/sealed-storage-client`](https://github.com/meddleware-hq/sealed-storage-client).
 
 ## Configure (build-time `VITE_*`)
 
