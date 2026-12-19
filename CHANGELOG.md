@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.0.60] - 2026-12-19
+
+### Changed
+
+- Published from the GitHub organisation `meddleware-hq`: the repository moved, so the release signature, provenance and registry namespace follow. No code change.
+
 ## [0.0.59] - 2026-12-17
 
 ### Changed
