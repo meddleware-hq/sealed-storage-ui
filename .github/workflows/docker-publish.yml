@@ -42,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     # Publishing starts only when the CI job has passed.
     needs: [verify, ci]
+    # Runs when the read or the fallback proved the commit green; a failure or a cancellation anywhere else still stops it.
     if: ${{ !cancelled() && !failure() && (needs.verify.outputs.green == 'true' || needs.ci.result == 'success') }}
     permissions:
       contents: read
@@ -106,6 +107,7 @@ jobs:
     # The arm64 build runs on a native arm64 runner (no emulation).
     runs-on: ubuntu-24.04-arm
     needs: [verify, ci]
+    # Runs when the read or the fallback proved the commit green; a failure or a cancellation anywhere else still stops it.
     if: ${{ !cancelled() && !failure() && (needs.verify.outputs.green == 'true' || needs.ci.result == 'success') }}
     permissions:
       contents: read
