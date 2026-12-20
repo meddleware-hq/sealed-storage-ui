@@ -5,7 +5,10 @@ import { mount } from '@vue/test-utils'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 vi.mock('../src/components/SealedStorageView.vue', () => ({ default: { template: '<p class="view">view</p>' } }))
-vi.mock('../src/config.js', () => ({ network: { value: 'testnet' } }))
+vi.mock('../src/config.js', () => ({ network: { value: 'testnet' }, explorerNetwork: { value: 'testnet' } }))
+// The client's recorded deployment, with the version facts the footer prints.
+const ID = '0x' + 'ef'.repeat(32)
+vi.mock('@meddleware/sealed-storage-client/deployments', () => ({ sealPoliciesDeployment: () => ({ originalId: ID, generation: 1, version: 2, toolchain: '1.85.2' }) }))
 
 import App from '../src/App.vue'
 
@@ -31,6 +34,14 @@ describe('App', () => {
 
   it('shows the network in the header', () => {
     expect(mount(App).find('header').text()).toContain('testnet')
+  })
+
+  // The footer says which app version, network and on-chain package the person is using.
+  it('shows the app version, the network and the on-chain generation in the footer', () => {
+    const text = mount(App).find('footer').text()
+    expect(text).toContain('testnet')
+    expect(text).toContain('1 (version 2, built with Sui 1.85.2)')
+    expect(text).toMatch(/Version\s*\S+/)
   })
 })
 
