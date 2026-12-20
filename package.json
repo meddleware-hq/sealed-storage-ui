@@ -1,6 +1,6 @@
 {
   "name": "@meddleware/sealed-storage-ui",
-  "version": "0.0.60",
+  "version": "0.0.61",
   "homepage": "https://docs.meddleware.co.uk/blockchain/sui/sealed-storage/",
   "description": "Standalone Vue 3 SPA for Sealed Storage — client-side Seal encryption + access-gated, decentralised Walrus storage on Sui.",
   "author": "Meddleware <dev@meddleware.co.uk>",
@@ -53,12 +53,12 @@
     "access": "public"
   },
   "dependencies": {
-    "@meddleware/access-gate-client": "^0.0.19",
-    "@meddleware/design-tokens": "^0.1.18",
-    "@meddleware/sealed-storage-client": "^0.0.32",
-    "@meddleware/ui": "^0.1.51",
-    "@meddleware/walrus-storage-client": "^0.0.41",
-    "@meddleware/web-utils": "^0.0.9",
+    "@meddleware/access-gate-client": "^0.0.20",
+    "@meddleware/design-tokens": "^0.1.19",
+    "@meddleware/sealed-storage-client": "^0.0.33",
+    "@meddleware/ui": "^0.1.52",
+    "@meddleware/walrus-storage-client": "^0.0.42",
+    "@meddleware/web-utils": "^0.0.10",
     "@mysten/sui": "^3.1.1",
     "@mysten/wallet-standard": "^0.22.4",
     "vue": "^3.5.43"
@@ -68,8 +68,8 @@
   },
   "devDependencies": {
     "@lhci/cli": "^0.16.1",
-    "@meddleware/frontend-config": "^0.0.23",
-    "@meddleware/wallet-adapter": "^0.0.28",
+    "@meddleware/frontend-config": "^0.0.24",
+    "@meddleware/wallet-adapter": "^0.0.29",
     "@playwright/test": "~1.66.0",
     "@types/node": "~26.6.5",
     "@vitejs/plugin-vue": "^6.0.9",
