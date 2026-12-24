@@ -13,7 +13,7 @@ import { committeeServerConfigs, sealCommittee, type KeyServerConfig } from '@me
 import { SEAL_POLICIES_DEPLOYMENTS, type SealPoliciesDeployment } from '@meddleware/sealed-storage-client/deployments'
 import { ACCESS_GATE_DEPLOYMENTS, type AccessGateDeployment } from '@meddleware/access-gate-client/deployments'
 // The relay's public hosts, the gate configuration pinned to the published deployment, and the https check the Walrus Storage tool uses.
-import { PUBLIC_WALRUS_RELAY_HOSTS, relayGateConfig, requireHttpsHost, type RelayGateConfig, type WalrusNetwork } from '@meddleware/walrus-storage-kit'
+import { MAX_TIP_MIST, PUBLIC_WALRUS_RELAY_HOSTS, relayGateConfig, requireHttpsHost, type RelayGateConfig, type WalrusNetwork } from '@meddleware/walrus-storage-kit'
 import { isValidSuiObjectId } from '@mysten/sui/utils'
 import { errorMessage } from '@meddleware/web-utils'
 import { useNetwork } from '@meddleware/wallet-adapter'
@@ -104,10 +104,11 @@ function relayGateFor(net: WalrusNetwork, envSource: EnvSource): RelayGateConfig
 }
 
 /**
- * Default relay tip ceiling (MIST) when `VITE_UPLOAD_RELAY_MAX_TIP_MIST` is unset: 0.005 SUI, the same ceiling as the Walrus Storage tool.
- * The relay asks for its published tip; this only stops a relay that asks for more.
+ * Default relay tip ceiling (MIST) when `VITE_UPLOAD_RELAY_MAX_TIP_MIST` is unset: the kit's, which is the cost model's (workspace
+ * docs/economics/COST_MODEL.md section 6.5), so a re-pricing changes one package, not this app. The relay asks for its published tip;
+ * this only stops a relay that asks for more.
  */
-export const DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST = 5_000_000
+export const DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST = Number(MAX_TIP_MIST)
 
 /** The tip ceiling from `VITE_UPLOAD_RELAY_MAX_TIP_MIST`; a missing, non-positive or unparseable value is the default. */
 export function uploadRelayMaxTipMist(envSource: EnvSource = env): number {

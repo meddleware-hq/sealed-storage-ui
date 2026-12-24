@@ -30,6 +30,9 @@ and later decrypt it if the on-chain policy allows.
   runs no publisher. Where the relay is gated (`VITE_ACCESS_GATE_ID_{NET}`, required on mainnet) storing spends one use of a relay pass
   (walrus-storage-kit's `useGatedUpload`), and the Confirm step offers to buy one first (`useRelayAccess`). The `@mysten/walrus` wasm is
   imported as a URL and loaded only when a person stores (CSP profile `chain-wasm`). Reading back stays plain HTTP from an aggregator.
+  Every storing tool follows the same checklist (workspace `post-bootstrap/walrus-storage/README.md`, "Tools that store through the relay";
+  walrus-storage-ui is the reference): the gate variables visible to this repository, the relay host in the deployment's
+  `runtime-config.json`, no `VITE_UPLOAD_RELAY_MAX_TIP_MIST` (the default is the kit's `MAX_TIP_MIST`).
 - **Wallet-agnostic + shared.** Wallet access goes through `src/wallet.ts`, a thin shim over the
   shared `@meddleware/wallet-adapter` singleton (client and executor for the selected network). The wallet is needed
   to store (register and certify the blob, pay for it), to decrypt (sign the SessionKey personal message) and to publish a discovery pointer. The

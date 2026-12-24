@@ -78,6 +78,8 @@ describe('sealConfig', () => {
   // The tip ceiling: the build's value when it is a positive number, the shared default otherwise.
   it('reads the relay tip ceiling, with the shared default', async () => {
     const { uploadRelayMaxTipMist, DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST } = await import('../src/config.js')
+    // The default is the shared ceiling (0.005 SUI today), not a number of this app's own.
+    expect(DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST).toBe(Number((await import('@meddleware/walrus-storage-kit')).MAX_TIP_MIST))
     expect(uploadRelayMaxTipMist({})).toBe(DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST)
     expect(uploadRelayMaxTipMist({ VITE_UPLOAD_RELAY_MAX_TIP_MIST: '1000' })).toBe(1000)
     for (const bad of ['0', '-5', 'lots']) expect(uploadRelayMaxTipMist({ VITE_UPLOAD_RELAY_MAX_TIP_MIST: bad })).toBe(DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST)
