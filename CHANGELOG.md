@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+### Changed
+
+- Storing goes through the Walrus upload relay and is paid from the person's own wallet (workspace FU-0246, D167, D211): the wallet registers and certifies the blob, so the `Blob` object is theirs, and pays the network fees and the relay's tip in SUI and the storage in WAL. The platform pays for nobody's storage and runs no publisher. The Confirm step and Re-seal say what storing costs and that the wallet asks for each approval.
+- Where the relay is gated (`VITE_ACCESS_GATE_ID_{NET}`; required on mainnet, which otherwise reports itself unavailable) storing spends one use of a relay pass, and the page offers to buy one before Encrypt & store and Re-seal can run.
+- An upload that landed but was not certified is kept on the device, so the Walrus Storage tool can certify it later. The end epoch shown is read back from the stored `Blob` object.
+- Build settings: `VITE_WALRUS_PUBLISHER_{NET}` is gone; new are `VITE_WALRUS_RELAY_{NET}` (default: the network's public relay), `VITE_ACCESS_GATE_ID_{NET}`, `VITE_ACCESS_GATE_SOULBOUND_{NET}` and `VITE_UPLOAD_RELAY_MAX_TIP_MIST` (default 0.005 SUI). The Content Security Policy profile is `chain-wasm` (the Walrus encoder's wasm is loaded only when a person stores).
+- Dependencies: `@meddleware/walrus-storage-kit` ^0.1.49, `@mysten/walrus` ^2.0.6 and `@mysten/walrus-wasm` ~0.3.1.
+- The end-to-end build stands in for the upload as it does for the Seal controller; `check:bundle` looks for that stand-in in every production build.
+
 - CI: the green-CI read is pinned to the web-foundation commit that refuses a tag on a commit that is not on main, even when the CI fallback would pass (workspace FU-0361).
 - Dependencies: an override gives postcss-html (stylelint's HTML/Vue syntax, development only) htmlparser2 ^12, so domutils is 4.1.2 and the high advisories of 2026-12-24 no longer fail the audit.
 

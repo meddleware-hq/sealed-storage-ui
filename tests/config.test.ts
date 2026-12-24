@@ -40,8 +40,47 @@ describe('sealConfig', () => {
     expect(c.servers).toHaveLength(3)
     expect(c.servers[0].aggregatorUrl).toBe('https://seal-aggregator-testnet.mystenlabs.com')
     expect(c.threshold).toBe(2)
-    expect(c.walrusPublisher).toBe('https://publisher.walrus-testnet.walrus.space')
+    // Testnet stores through the public Walrus relay with no gate unless the build names one.
+    expect(c.walrusNetwork).toBe('testnet')
+    expect(c.walrusRelay).toBe('https://upload-relay.testnet.walrus.space')
+    expect(c.walrusPublicRelay).toBe('https://upload-relay.testnet.walrus.space')
+    expect(c.relayGate).toBeNull()
+    expect(c.walrusAggregator).toBe('https://aggregator.walrus-testnet.walrus.space')
     expect(c.problem).toBeNull()
+  })
+
+  // The build's relay and gate: the gate is pinned to the published access_gate deployment, and the soulbound flag is read.
+  it("reads the build's relay and its gate, pinned to the published deployment", async () => {
+    const { sealConfig } = await import('../src/config.js')
+    const { accessGateDeployment } = await import('@meddleware/access-gate-client/deployments')
+    const c = sealConfig('testnet', {
+      VITE_WALRUS_RELAY_TESTNET: 'https://relay.example',
+      VITE_ACCESS_GATE_ID_TESTNET: '0xabababababababababababababababababababababababababababababababab',
+      VITE_ACCESS_GATE_SOULBOUND_TESTNET: 'true',
+    })
+    expect(c.walrusRelay).toBe('https://relay.example')
+    expect(c.relayGate).toMatchObject({ gateId: '0xabababababababababababababababababababababababababababababababab', soulbound: true, packageId: accessGateDeployment('testnet').originalId })
+    expect(c.problem).toBeNull()
+  })
+
+  // A relay that is not https, or a gate id that is not an object id, is a setting fault named for the console.
+  it('reports a relay that is not https and a gate id that is not an object id', async () => {
+    const { sealConfig } = await import('../src/config.js')
+    const http = sealConfig('testnet', { VITE_WALRUS_RELAY_TESTNET: 'http://relay.example' })
+    // A person reads the plain sentence; the variable is only in the cause.
+    expect(http.problem).toMatch(/^Sealed Storage is not available here right now\./)
+    expect(http.problem).not.toMatch(/VITE_|relay/i)
+    expect(http.problemCause).toMatch(/VITE_WALRUS_RELAY_TESTNET/)
+    const badGate = sealConfig('testnet', { VITE_ACCESS_GATE_ID_TESTNET: 'not-an-id' })
+    expect(badGate.problemCause).toMatch(/VITE_ACCESS_GATE_ID_TESTNET is not a Sui object id/)
+  })
+
+  // The tip ceiling: the build's value when it is a positive number, the shared default otherwise.
+  it('reads the relay tip ceiling, with the shared default', async () => {
+    const { uploadRelayMaxTipMist, DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST } = await import('../src/config.js')
+    expect(uploadRelayMaxTipMist({})).toBe(DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST)
+    expect(uploadRelayMaxTipMist({ VITE_UPLOAD_RELAY_MAX_TIP_MIST: '1000' })).toBe(1000)
+    for (const bad of ['0', '-5', 'lots']) expect(uploadRelayMaxTipMist({ VITE_UPLOAD_RELAY_MAX_TIP_MIST: bad })).toBe(DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST)
   })
 
   // Takes the testnet committee from sealed-storage-client's SEAL_COMMITTEES, typing none of it (FU-0062).
@@ -79,7 +118,6 @@ describe('sealConfig', () => {
     expect(c.problem).toBe('Sealed Storage is not available on mainnet. Switch to testnet.')
     expect(c.problemCause).toBeNull() // nothing is misconfigured: it is simply not offered there
     expect(c.problem).not.toMatch(/VITE_|sealed_storage|deployment|operator/i)
-    expect(c.walrusPublisher).toBe('') // no public mainnet publisher
   })
 
   // Does not hide a missing deployment behind a bad setting.
@@ -96,14 +134,12 @@ describe('sealConfig', () => {
       VITE_SEAL_SERVER_OBJECT_IDS_TESTNET: '0xa,0xb',
       VITE_SEAL_AGGREGATOR_URLS_TESTNET: 'https://agg.example',
       VITE_SEAL_THRESHOLD_TESTNET: '1',
-      VITE_WALRUS_PUBLISHER_TESTNET: 'https://pub.example',
     })
     expect(c.servers).toEqual([
       { objectId: '0xa', weight: 1, aggregatorUrl: 'https://agg.example' },
       { objectId: '0xb', weight: 1, aggregatorUrl: undefined },
     ])
     expect(c.threshold).toBe(1)
-    expect(c.walrusPublisher).toBe('https://pub.example')
   })
 
   // Reports a threshold the committee cannot meet: a person reads "not available right now", the cause names the variable.
@@ -201,7 +237,8 @@ describe('sealConfig lifetime and lookups', () => {
       const c = sealConfig(name, {})
       expect(c.seal, name).toBeNull()
       expect(c.servers, name).toEqual([])
-      expect(c.walrusPublisher, name).toBe('')
+      expect(c.walrusRelay, name).toBe('')
+      expect(c.walrusAggregator, name).toBe('')
       expect(c.accessGateOriginalId, name).toBe('')
       expect(aggregatorUrlFor(name, '0x1', {}), name).toBeUndefined()
     }
@@ -210,7 +247,7 @@ describe('sealConfig lifetime and lookups', () => {
 
 // The technical cause names the setting behind each fault, in a fixed order, for the console.
 describe('configCause', () => {
-  const ok = { network: 'mainnet', rawCustody: 'independent', epochsError: null, servers: [{ weight: 1 }, { weight: 1 }, { weight: 1 }], threshold: 2, walrusPublisher: 'https://pub.example' }
+  const ok = { network: 'mainnet', rawCustody: 'independent', epochsError: null, servers: [{ weight: 1 }, { weight: 1 }, { weight: 1 }], threshold: 2, relayError: null, gated: true }
 
   it('is null for a usable configuration', async () => {
     const { configCause } = await import('../src/config.js')
@@ -224,16 +261,19 @@ describe('configCause', () => {
     expect(configCause({ ...ok, epochsError: 'VITE_WALRUS_EPOCHS must be an integer in [1, 53]; got "0"' })).toMatch(/VITE_WALRUS_EPOCHS/)
     expect(configCause({ ...ok, servers: [] })).toMatch(/VITE_SEAL_SERVER_OBJECT_IDS_MAINNET/)
     expect(configCause({ ...ok, threshold: 4 })).toMatch(/\[1, 3\].*VITE_SEAL_THRESHOLD_MAINNET/)
-    expect(configCause({ ...ok, walrusPublisher: '' })).toMatch(/VITE_WALRUS_PUBLISHER_MAINNET/)
+    expect(configCause({ ...ok, relayError: 'VITE_WALRUS_RELAY_MAINNET must be an https URL' })).toMatch(/VITE_WALRUS_RELAY_MAINNET/)
+    // Mainnet stores only through the gated relay (D167, D168).
+    expect(configCause({ ...ok, gated: false })).toMatch(/VITE_ACCESS_GATE_ID_MAINNET is not set/)
+    expect(configCause({ ...ok, network: 'testnet', gated: false })).toBeNull()
   })
 
   it('checks the first fault in a fixed order', async () => {
     const { configCause } = await import('../src/config.js')
-    expect(configCause({ ...ok, rawCustody: 'mine', servers: [], walrusPublisher: '' })).toMatch(/CUSTODY/)
+    expect(configCause({ ...ok, rawCustody: 'mine', servers: [], gated: false })).toMatch(/CUSTODY/)
   })
 })
 
-// The records decide, not this app: mainnet stays unavailable until a Walrus publisher is configured.
+// The records decide, not this app: mainnet stays unavailable until its relay gate is configured.
 describe('once mainnet has a recorded deployment (the records decide, not this app)', () => {
   /** withMainnetRecord(): load the configuration against records that include a mainnet deployment. */
   async function withMainnetRecord() {
@@ -244,24 +284,31 @@ describe('once mainnet has a recorded deployment (the records decide, not this a
         mainnet: { originalId: '0x3', publishedAt: '0x3', policyConfigId: '0x4' },
       },
     }))
+    // No access_gate is recorded on mainnet yet either: the kit's pinning is stood in for, so only this app's rule is under test.
+    vi.doMock('@meddleware/walrus-storage-kit', async (original) => ({
+      ...(await original<typeof import('@meddleware/walrus-storage-kit')>()),
+      relayGateConfig: (network: string, input: { gateId: string; soulbound?: boolean }) => ({ network, ...input }),
+    }))
     return import('../src/config.js')
   }
   afterEach(() => {
     vi.doUnmock('@meddleware/sealed-storage-client/deployments')
+    vi.doUnmock('@meddleware/walrus-storage-kit')
     vi.resetModules()
   })
 
-  it('stays unavailable, in plain words, until a Walrus publisher is configured (Walrus runs no public mainnet publisher)', async () => {
+  it('stays unavailable, in plain words, until the relay gate is configured (mainnet stores only through the gated relay)', async () => {
     const { sealConfig } = await withMainnetRecord()
     const c = sealConfig('mainnet', {})
     expect(c.seal).not.toBeNull()
     expect(c.problem).toBe('Sealed Storage is not available here right now. Try again later or switch to testnet.')
-    expect(c.problemCause).toMatch(/VITE_WALRUS_PUBLISHER_MAINNET/)
+    expect(c.problemCause).toMatch(/VITE_ACCESS_GATE_ID_MAINNET/)
   })
 
-  it('is available with a publisher, on the three independent key servers', async () => {
+  it('is available with the relay gate, on the three independent key servers', async () => {
     const { sealConfig } = await withMainnetRecord()
-    const c = sealConfig('mainnet', { VITE_WALRUS_PUBLISHER_MAINNET: 'https://pub.example' })
+    const c = sealConfig('mainnet', { VITE_ACCESS_GATE_ID_MAINNET: '0xabababababababababababababababababababababababababababababababab' })
+    expect(c.walrusRelay).toBe('https://upload-relay.mainnet.walrus.space')
     expect(c.problem).toBeNull()
     expect(c.problemCause).toBeNull()
     expect(c.servers).toHaveLength(3)
@@ -281,7 +328,7 @@ describe('once mainnet has a recorded deployment (the records decide, not this a
     useNetwork().setNetwork('mainnet')
     await nextTick()
     expect(logged).toHaveBeenCalledTimes(1)
-    expect(logged.mock.calls[0]?.[0]).toContain('VITE_WALRUS_PUBLISHER_MAINNET')
+    expect(logged.mock.calls[0]?.[0]).toContain('VITE_ACCESS_GATE_ID_MAINNET')
     useNetwork().setNetwork('testnet')
     logged.mockRestore()
   })

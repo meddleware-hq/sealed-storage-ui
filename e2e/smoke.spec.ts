@@ -30,6 +30,9 @@ test('the Confirm step shows everything the content is sealed to, including who 
   await expect(page.getByText(E2E_GATE_OWNER)).toBeVisible()
   await expect(page.getByText('notes.txt')).toBeVisible()
   await expect(page.getByText(/Stored on Walrus for 5 epochs/)).toBeVisible()
+  // Storing is paid from the person's wallet through the upload relay (the e2e build's testnet relay has no gate, so no pass is asked for).
+  await expect(page.getByText(/Storing is paid from your wallet/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Purchase access' })).toHaveCount(0)
 })
 
 // Seal and store, then show the manifest and the lifetime, and publish a pointer.

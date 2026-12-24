@@ -61,7 +61,7 @@ function publish(): Promise<void> {
     <template v-if="result.stored.endEpoch !== undefined">
       Stored on Walrus through epoch <strong>{{ result.stored.endEpoch }}</strong> ({{ result.stored.epochs }} epochs requested).
     </template>
-    <template v-else>Stored on Walrus for {{ result.stored.epochs }} epochs (the publisher did not report the end epoch).</template>
+    <template v-else>Stored on Walrus for {{ result.stored.epochs }} epochs (the end epoch could not be read back from the chain; your wallet shows it on the <code>Blob</code> object).</template>
     After that the content is gone, although the key servers and the manifest still work. To keep it longer, extend your
     <code>Blob</code> object <code v-if="result.stored.blobObjectId">{{ result.stored.blobObjectId }}</code> before then in the
     <a href="https://sui-walrus-storage.meddleware.co.uk/" rel="noopener">Walrus asset manager</a> (My blobs).

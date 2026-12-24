@@ -53,7 +53,7 @@ describe('F11: an in-flight operation never finishes against another network or 
     expect(t.storeBlob).toHaveBeenCalledTimes(1)
     // The store is bound to the configuration the operation started with, not the active one.
     expect(t.storeBlob.mock.calls[0][1].config.network).toBe('testnet')
-    expect(t.storeBlob.mock.calls[0][1].sendObjectTo).toBe('0xowner')
+    expect(t.storeBlob.mock.calls[0][1].owner).toBe('0xowner')
 
     t.network.value = 'mainnet'
     stored.resolve({ blobId: 'B1', endEpoch: 12 })
@@ -175,8 +175,8 @@ describe('F12: the storage lifetime is shown', () => {
     expect(t.wrapper.find('.lifetime a').attributes('href')).toBe('https://sui-walrus-storage.meddleware.co.uk/')
   })
 
-  // Says so when the publisher did not report the end epoch.
-  it('says so when the publisher did not report the end epoch', async () => {
+  // Says so when the end epoch could not be read back.
+  it('says so when the end epoch could not be read back', async () => {
     const t = await mountView()
     t.encrypt.mockResolvedValue({ id: 'ff', ciphertext: new Uint8Array([9]) })
     t.storeBlob.mockResolvedValue({ blobId: 'B1' })
@@ -185,7 +185,64 @@ describe('F12: the storage lifetime is shown', () => {
     panel.values = { gateId: GATE }
     await panel.seal()
     await nextTick()
-    expect(t.wrapper.text()).toContain('did not report the end epoch')
+    expect(t.wrapper.text()).toContain('could not be read back')
+  })
+})
+
+// D167: storing goes through the gated relay with the person's own wallet, so a pass comes first and the cost is said before anything is paid.
+describe('the relay pass and the cost of storing', () => {
+  /** The Encrypt panel at its Confirm step, with a file and a gate chosen. */
+  async function atConfirm(pass: 'held' | 'none') {
+    const t = await mountView({ network: 'testnet', address: '0xowner', pass })
+    const panel = t.encryptPanel()
+    panel.type = 'nft-gate'
+    panel.values = { gateId: GATE }
+    panel.file = file()
+    panel.step = 2
+    await nextTick()
+    return { t, panel }
+  }
+  /** The Encrypt & store button. */
+  const storeButton = (t: Awaited<ReturnType<typeof mountView>>) => t.wrapper.findAll('button').find((b) => b.text().includes('Encrypt & store'))!
+
+  // No pass on a gated relay: the purchase prompt replaces the cost note, and storing stays off until a pass is held.
+  it('asks for a relay pass before storing, and keeps Encrypt & store off until one is held', async () => {
+    const { t } = await atConfirm('none')
+    expect(storeButton(t).attributes('disabled')).toBeDefined()
+    expect(t.wrapper.text()).not.toContain('Storing is paid from your wallet')
+    const buy = t.wrapper.findAll('button').find((b) => b.text().startsWith('Purchase access'))
+    expect(buy, 'the purchase prompt offers a button').toBeDefined()
+    await buy!.trigger('click')
+    expect(t.purchase).toHaveBeenCalledTimes(1)
+  })
+
+  // A pass held: the cost note names SUI, WAL, the tip, the use of the pass and the wallet steps, and storing hands the pass state on.
+  it('says what storing costs, then stores with the pass state', async () => {
+    const { t, panel } = await atConfirm('held')
+    const text = t.wrapper.text()
+    for (const part of ['SUI', 'WAL', 'tip', 'one use', 'registering the storage', 'certifying']) expect(text).toContain(part)
+    expect(storeButton(t).attributes('disabled')).toBeUndefined()
+    t.encrypt.mockResolvedValue({ id: 'ff', ciphertext: new Uint8Array([9]) })
+    t.storeBlob.mockResolvedValue({ blobId: 'B1', endEpoch: 17, blobObjectId: '0xobj' })
+    await panel.seal()
+    expect(t.storeBlob.mock.calls[0][1].access.gateConfigured).toBe(true)
+    expect(t.storeBlob.mock.calls[0][1].owner).toBe('0xowner')
+  })
+
+  // The upload's own progress reaches the status line while the operation is current.
+  it('shows the upload progress in the status line', async () => {
+    const { t, panel } = await atConfirm('held')
+    t.encrypt.mockResolvedValue({ id: 'ff', ciphertext: new Uint8Array([9]) })
+    const stored = deferred<{ blobId: string }>()
+    t.storeBlob.mockImplementation((_b: unknown, o: { onStatus: (m: string) => void }) => {
+      o.onStatus('Registering blob (approve in wallet)…')
+      return stored.promise
+    })
+    const run = panel.seal()
+    await flushPromises()
+    expect(progress(t.wrapper)).toBe('Registering blob (approve in wallet)…')
+    stored.resolve({ blobId: 'B1' })
+    await run
   })
 })
 
@@ -290,7 +347,7 @@ describe('re-sealing', () => {
     expect(t.wrapper.vm.result.manifest).toMatchObject({ id: 'a1', blobId: 'B2', network: 'testnet', label: 'notes.txt', params: { gateId: GATE } })
     expect(t.wrapper.vm.tab).toBe('encrypt')
     expect(t.encryptPanel().step).toBe(2)
-    expect(t.storeBlob.mock.calls[0][1].sendObjectTo).toBe('0xowner')
+    expect(t.storeBlob.mock.calls[0][1].owner).toBe('0xowner')
     expect(progress(t.wrapper)).toMatch(/^Re-sealed/)
   })
 

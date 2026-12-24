@@ -1,6 +1,6 @@
 import type { SealedManifest } from '@meddleware/sealed-storage-client'
 
-/** How long the ciphertext is stored: the publisher's end epoch (when it reports one) and the epochs requested. */
+/** How long the ciphertext is stored: the Blob object's end epoch (when it could be read back) and the epochs requested. */
 export interface StoredInfo {
   endEpoch?: number
   epochs: number

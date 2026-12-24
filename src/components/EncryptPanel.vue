@@ -5,14 +5,17 @@
 import { computed, ref, watch } from 'vue'
 import { UiButton, UiCheckField, UiFileField, UiNotice, UiSelectField, UiStepper, UiTextField, type StepperStep } from '@meddleware/ui'
 import type { SealPolicyProvider } from '@meddleware/sealed-storage-client'
+import { AccessGateCta } from '@meddleware/walrus-storage-kit'
 import { useGateSuggestions } from '../composables/useGateSuggestions.js'
 import { useOperation } from '../composables/useOperation.js'
+import { useRelayAccess } from '../composables/useRelayAccess.js'
 import { encryptParams, type FieldValues } from '../lib/params.js'
 import { getSealController } from '../seal.js'
 import type { SealedResult } from '../types.js'
 import { storeBlob } from '../walrus.js'
 import { useWallet } from '../wallet.js'
 import ConfirmSummary from './ConfirmSummary.vue'
+import StorageCostNotice from './StorageCostNotice.vue'
 import GateIdPicker from './GateIdPicker.vue'
 import ManifestResult from './ManifestResult.vue'
 import PolicyField from './PolicyField.vue'
@@ -35,9 +38,10 @@ const STEPS: StepperStep[] = [
   { id: 'confirm', label: 'Confirm' },
 ]
 
-// The shared operation and the wallet account.
+// The shared operation, the wallet account and the relay pass storing needs.
 const op = useOperation()
 const { account } = useWallet()
+const relay = useRelayAccess()
 
 // The open step, the chosen policy and the form's state.
 const step = ref(0)
@@ -100,19 +104,51 @@ function seal(): Promise<void> {
     // Encrypt in the browser under the chosen policy; the plaintext never leaves it.
     const { id, ciphertext } = await (await getSealController(config)).encrypt(p.type, params, data)
     if (!isCurrent()) return
-    op.status.value = 'Storing ciphertext on Walrus…'
-    // Store only the ciphertext, sending its Blob object to the owner (so the owner, not the publisher, can extend it).
-    const stored = await storeBlob(ciphertext, { sendObjectTo: owner, config })
-    if (!isCurrent()) return
-    // Record the manifest: everything needed to decrypt later, and nothing secret.
-    result.value = {
-      manifest: { policyType: p.type, id, blobId: stored.blobId, network: config.network, params, label: label.value || chosen.name },
-      stored: { endEpoch: stored.endEpoch, epochs: config.walrusEpochs, blobObjectId: stored.blobObjectId },
-      publishDigest: null,
+    op.status.value = 'Storing the ciphertext on Walrus — approve each step in your wallet…'
+    // Store only the ciphertext, through the relay, with the owner's wallet registering it (so the owner holds the Blob object and can extend it).
+    try {
+      const stored = await storeBlob(ciphertext, {
+        owner,
+        config,
+        access: relay.state.value,
+        // Each phase of the upload, shown only while this operation is still the current one.
+        onStatus: (m) => {
+          if (isCurrent()) op.status.value = m
+        },
+      })
+      if (!isCurrent()) return
+      finish(p.type, id, params, chosen.name, stored, config)
+    } finally {
+      // A use of the pass may have been spent whether or not the upload finished: read the pass again.
+      relay.refresh()
     }
-    op.status.value = 'Sealed. Keep the manifest — you need it to decrypt.'
-    step.value = 2
   })
+}
+
+/**
+ * Record the manifest of a stored ciphertext and show it: everything needed to decrypt later, and nothing secret.
+ * @param policyType - the policy the content is sealed under
+ * @param id - the Seal identity of the ciphertext
+ * @param params - the policy's parameters, as sealed
+ * @param fileName - the file's name, the label when none was typed
+ * @param stored - what storing returned (the end epoch and Blob object id when they could be read back)
+ * @param config - the network and lifetime the operation started with, not the ones selected now
+ */
+function finish(
+  policyType: string,
+  id: string,
+  params: Record<string, unknown>,
+  fileName: string,
+  stored: { blobId: string; endEpoch?: number; blobObjectId?: string },
+  config: { network: string; walrusEpochs: number },
+): void {
+  result.value = {
+    manifest: { policyType, id, blobId: stored.blobId, network: config.network, params, label: label.value || fileName },
+    stored: { endEpoch: stored.endEpoch, epochs: config.walrusEpochs, blobObjectId: stored.blobObjectId },
+    publishDigest: null,
+  }
+  op.status.value = 'Sealed. Keep the manifest — you need it to decrypt.'
+  step.value = 2
 }
 </script>
 
@@ -169,9 +205,33 @@ function seal(): Promise<void> {
         </UiNotice>
         <UiCheckField v-model="linkedConfirmed" label="I want to seal this file to the gate from the link" />
       </template>
+      <!-- The relay this tool stores through needs a pass: buy one before anything else is paid. -->
+      <template v-if="relay.needsPass.value">
+        <AccessGateCta
+          :gate-configured="relay.state.value.gateConfigured"
+          :has-access="relay.state.value.hasAccess.value"
+          :busy="relay.purchasing.value"
+          :terms="relay.state.value.terms.value"
+          :terms-error="relay.state.value.termsError.value"
+          :purchase-error="relay.state.value.purchaseError.value"
+          @purchase="relay.purchase()"
+        />
+        <UiButton v-if="relay.state.value.termsError.value && !relay.state.value.termsLoading.value" variant="secondary" @click="relay.state.value.loadTerms()">
+          Read the price again
+        </UiButton>
+      </template>
+      <!-- What storing costs and what the wallet will ask, before the person commits. -->
+      <StorageCostNotice v-else :gated="relay.state.value.gateConfigured" />
       <p>
         <UiButton variant="ghost" @click="step--">Back</UiButton>
-        <UiButton :busy="op.busy.value" :disabled="disabled || (needsLinkConfirm && !linkedConfirmed)" @click="seal">Encrypt &amp; store</UiButton>
+        <!-- Not while the pass is missing or still being checked: storing would be refused after the person had approved the encryption. -->
+        <UiButton
+          :busy="op.busy.value"
+          :disabled="disabled || (needsLinkConfirm && !linkedConfirmed) || relay.needsPass.value || relay.checking.value"
+          @click="seal"
+        >
+          Encrypt &amp; store
+        </UiButton>
       </p>
     </template>
     <!-- The manifest and the storage lifetime, once sealed. -->

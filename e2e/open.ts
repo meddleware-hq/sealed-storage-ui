@@ -2,21 +2,18 @@
 import type { Page } from '@playwright/test'
 import { offline } from '@meddleware/frontend-config/look'
 import { connectMockWallet } from '@meddleware/frontend-config/wallet'
-import { E2E_GATES } from '../src/e2e-data.js'
+import { E2E_BLOB, E2E_GATES } from '../src/e2e-data.js'
 
-/** What the specs expect of the Walrus endpoints, the stored blob and the stand-in seal. */
-/** The Walrus publisher the specs answer in place of the real one. */
-export const PUBLISHER = 'https://publisher.walrus-testnet.walrus.space'
-/** The Walrus aggregator the specs answer. */
+/** The Walrus aggregator the specs answer (storing goes through the stand-in upload of the e2e build, so no request leaves for a relay). */
 export const AGGREGATOR = 'https://aggregator.walrus-testnet.walrus.space'
-/** The blob id the stand-in publisher reports. */
-export const BLOB_ID = 'A'.repeat(43)
-/** The Blob object id the stand-in publisher reports. */
-export const BLOB_OBJECT = `0x${'b1'.repeat(32)}`
+/** The blob id the stand-in upload reports. */
+export const BLOB_ID = E2E_BLOB.id
+/** The Blob object id the stand-in upload reports. */
+export const BLOB_OBJECT = E2E_BLOB.object
 /** The Seal identity the stand-in controller gives every ciphertext. */
 export const SEAL_ID = 'ab'.repeat(48)
-/** The end epoch the stand-in publisher reports. */
-export const END_EPOCH = 17
+/** The end epoch read back for the stored Blob object. */
+export const END_EPOCH = E2E_BLOB.endEpoch
 
 /** A manifest as the Encrypt tab would have produced it for the studio gate. */
 export const MANIFEST = JSON.stringify({
@@ -28,16 +25,9 @@ export const MANIFEST = JSON.stringify({
   label: 'notes.txt',
 })
 
-/** The built app (the e2e build: a mock wallet, a stub chain, a stand-in Seal controller), with the Walrus endpoints answered in the page and every other request that leaves localhost refused. */
+/** The built app (the e2e build: a mock wallet, a stub chain, stand-ins for the Seal controller and the upload), with the Walrus aggregator answered in the page and every other request that leaves localhost refused. */
 export async function launch(page: Page): Promise<void> {
   await offline(page)
-  await page.route(`${PUBLISHER}/**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ newlyCreated: { blobObject: { id: BLOB_OBJECT, blobId: BLOB_ID }, resource: { endEpoch: END_EPOCH } } }),
-    }),
-  )
   await page.route(`${AGGREGATOR}/**`, (route) => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'secret contents' }))
   await page.goto('/')
   await page.getByRole('heading', { level: 2, name: 'Sealed Storage' }).waitFor()

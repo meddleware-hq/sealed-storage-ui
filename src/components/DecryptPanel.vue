@@ -14,6 +14,10 @@ import type { SealedResult } from '../types.js'
 import { readBlob, storeBlob } from '../walrus.js'
 import { signPersonalMessage, useWallet } from '../wallet.js'
 import PolicyField from './PolicyField.vue'
+// Re-sealing stores a new ciphertext the way Encrypt does: the same pass, the same notice of what it costs.
+import StorageCostNotice from './StorageCostNotice.vue'
+import { AccessGateCta } from '@meddleware/walrus-storage-kit'
+import { useRelayAccess } from '../composables/useRelayAccess.js'
 
 // The panel's input and event.
 const props = defineProps<{ providers: SealPolicyProvider[]; disabled: boolean }>()
@@ -25,9 +29,10 @@ const STEPS: StepperStep[] = [
   { id: 'decrypt', label: 'Decrypt' },
 ]
 
-// The shared operation and the wallet account.
+// The shared operation, the wallet account and the relay pass re-sealing needs to store the new ciphertext.
 const op = useOperation()
 const { account } = useWallet()
+const relay = useRelayAccess()
 
 // The open step, the manifest text and the values the policy asks for.
 const step = ref(0)
@@ -101,8 +106,23 @@ function reseal(): Promise<void> {
       op.status.value = 'This content is already sealed to the current key servers; nothing to do.'
       return
     }
-    op.status.value = 'Storing the re-sealed ciphertext on Walrus…'
-    const stored = await storeBlob(resealed.ciphertext, { sendObjectTo: owner, config })
+    op.status.value = 'Storing the re-sealed ciphertext on Walrus — approve each step in your wallet…'
+    // Assigned inside the try, so the pass is read again even when storing fails.
+    let stored
+    try {
+      stored = await storeBlob(resealed.ciphertext, {
+        owner,
+        config,
+        access: relay.state.value,
+        // Each phase of the upload, shown only while this operation is still the current one.
+        onStatus: (msg) => {
+          if (isCurrent()) op.status.value = msg
+        },
+      })
+    } finally {
+      // A use of the pass may have been spent whether or not the upload finished: read the pass again.
+      relay.refresh()
+    }
     if (!isCurrent()) return
     // The result is a new blob and manifest; the old ones keep needing the old servers.
     emit('resealed', {
@@ -144,8 +164,40 @@ function reseal(): Promise<void> {
     </p>
     <p>
       Moving to new key servers? Re-sealing decrypts this content with the servers it was sealed to and seals it again for the current ones,
-      producing a new manifest.
+      producing a new manifest. The new ciphertext is stored like a new file.
     </p>
-    <p><UiButton variant="secondary" :disabled="op.busy.value || disabled || !provider" @click="reseal">Re-seal for the current key servers</UiButton></p>
+    <!-- Re-sealing stores a new ciphertext, so it needs the relay pass and costs what storing costs. -->
+    <template v-if="relay.needsPass.value">
+      <AccessGateCta
+        :gate-configured="relay.state.value.gateConfigured"
+        :has-access="relay.state.value.hasAccess.value"
+        :busy="relay.purchasing.value"
+        :terms="relay.state.value.terms.value"
+        :terms-error="relay.state.value.termsError.value"
+        :purchase-error="relay.state.value.purchaseError.value"
+        @purchase="relay.purchase()"
+      />
+      <!-- The price could not be read (a network failure, say): let the person ask again instead of reloading the page. -->
+      <!-- As on the Encrypt tab's Confirm step, so both ways of storing behave alike. -->
+      <UiButton
+        v-if="relay.state.value.termsError.value && !relay.state.value.termsLoading.value"
+        variant="secondary"
+        @click="relay.state.value.loadTerms()"
+      >
+        Read the price again
+      </UiButton>
+    </template>
+    <!-- What storing costs and what the wallet will ask, before the person commits. -->
+    <StorageCostNotice v-else :gated="relay.state.value.gateConfigured" />
+    <!-- Not while the pass is missing or still being checked: storing would be refused after the old content was decrypted. -->
+    <p>
+      <UiButton
+        variant="secondary"
+        :disabled="op.busy.value || disabled || !provider || relay.needsPass.value || relay.checking.value"
+        @click="reseal"
+      >
+        Re-seal for the current key servers
+      </UiButton>
+    </p>
   </template>
 </template>

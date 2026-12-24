@@ -11,6 +11,7 @@ import { WalletGuard } from '@meddleware/wallet-adapter'
 import type { SealPolicyProvider } from '@meddleware/sealed-storage-client'
 import { activeConfig, network } from '../config.js'
 import { createOperation, provideOperation } from '../composables/useOperation.js'
+import { createRelayAccess, provideRelayAccess } from '../composables/useRelayAccess.js'
 import { clearSealSessions, registry } from '../seal.js'
 import type { SealedResult } from '../types.js'
 import { useWallet } from '../wallet.js'
@@ -43,6 +44,8 @@ const linkedGate = new URLSearchParams(location.search).get('gate')
 // The one running operation, shared by the panels through provide/inject.
 const operation = createOperation(computed(() => account.value?.address))
 provideOperation(operation)
+// The relay pass storing needs (one state per network), shared by the Encrypt and Decrypt panels.
+provideRelayAccess(createRelayAccess(computed(() => account.value?.address)))
 
 /** What sealing (or re-sealing) produced, shown on the Encrypt tab. */
 const result = ref<SealedResult | null>(null)
@@ -93,8 +96,8 @@ watch(
         <li>Once someone has decrypted an item, losing their pass does not take that access back.</li>
         <li>Labels and the gate an item is sealed to are public; only the content is encrypted.</li>
         <li>
-          The ciphertext is stored on Walrus for {{ activeConfig.walrusEpochs }} epochs. After that it is gone unless you extend the
-          <code>Blob</code> object sent to your account.
+          The ciphertext is stored on Walrus for {{ activeConfig.walrusEpochs }} epochs, paid from your wallet (SUI and WAL). After that it is
+          gone unless you extend the <code>Blob</code> object your wallet registered.
         </li>
       </ul>
     </details>

@@ -3,13 +3,19 @@
 // is resolved for that network:
 //   - package ids (sealed_storage, access_gate) come from the published `deployments` — never env;
 //   - the key-server committee, threshold and Walrus endpoints are deployment settings baked in as
-//     VITE_*_{NET} build vars, with Mysten defaults where they exist.
+//     VITE_*_{NET} build vars, with Mysten defaults where they exist;
+//   - the ciphertext is stored through a Walrus upload relay with the person's own wallet (D167): the relay host, its access gate
+//     (VITE_ACCESS_GATE_ID_{NET}, the same gate the Walrus Storage tool uses) and the tip ceiling are build settings too.
 // A configuration fault is shown to a person as a plain "not available right now" (`./availability.js`); the technical cause (which
 // variable) is `problemCause`, logged to the console for the developer.
 import { computed, watch } from 'vue'
 import { committeeServerConfigs, sealCommittee, type KeyServerConfig } from '@meddleware/sealed-storage-client'
 import { SEAL_POLICIES_DEPLOYMENTS, type SealPoliciesDeployment } from '@meddleware/sealed-storage-client/deployments'
 import { ACCESS_GATE_DEPLOYMENTS, type AccessGateDeployment } from '@meddleware/access-gate-client/deployments'
+// The relay's public hosts, the gate configuration pinned to the published deployment, and the https check the Walrus Storage tool uses.
+import { PUBLIC_WALRUS_RELAY_HOSTS, relayGateConfig, requireHttpsHost, type RelayGateConfig, type WalrusNetwork } from '@meddleware/walrus-storage-kit'
+import { isValidSuiObjectId } from '@mysten/sui/utils'
+import { errorMessage } from '@meddleware/web-utils'
 import { useNetwork } from '@meddleware/wallet-adapter'
 import { withRuntimeEnv } from '@meddleware/ui'
 import { notAvailableNow, notAvailableOn } from './availability.js'
@@ -65,16 +71,48 @@ const SERVER_DEFAULTS: Record<string, ServerDefaults> = {
 }
 
 /**
- * Walrus HTTP endpoints. Walrus runs no public publisher on mainnet (a publisher pays SUI + WAL
- * itself), so mainnet has no publisher default: the build sets `VITE_WALRUS_PUBLISHER_MAINNET` to an
- * authenticated publisher, and until it does the network reports itself unavailable.
+ * Walrus aggregators, which serve the ciphertext back for decryption (reading is free and needs no wallet). Storing goes through an
+ * upload relay instead (below): Walrus runs no public publisher on mainnet, and a publisher would pay for everyone's storage (D167).
  */
-const WALRUS_DEFAULTS: Record<string, { publisher: string; aggregator: string }> = {
-  testnet: {
-    publisher: 'https://publisher.walrus-testnet.walrus.space',
-    aggregator: 'https://aggregator.walrus-testnet.walrus.space',
-  },
-  mainnet: { publisher: '', aggregator: 'https://aggregator.walrus-mainnet.walrus.space' },
+const WALRUS_AGGREGATORS: Record<string, string> = {
+  testnet: 'https://aggregator.walrus-testnet.walrus.space',
+  mainnet: 'https://aggregator.walrus-mainnet.walrus.space',
+}
+
+/** The networks Walrus storage exists on; any other (localnet) cannot store. */
+function walrusNetworkOf(net: string): WalrusNetwork | null {
+  return net === 'testnet' || net === 'mainnet' ? net : null
+}
+
+/** The upload relay for a network: `VITE_WALRUS_RELAY_{NET}` (the Meddleware relay, which collects the tip), else the public Walrus relay. */
+function relayHostFor(net: WalrusNetwork, envSource: EnvSource): string {
+  return envSource[`VITE_WALRUS_RELAY_${net.toUpperCase()}`] || PUBLIC_WALRUS_RELAY_HOSTS[net]
+}
+
+/**
+ * The relay's access gate for a network, or null when none is set. Only the gate id and the soulbound flag are settings; the package and
+ * `PlatformConfig` come from the published `access_gate` deployment (`relayGateConfig` refuses anything else), and the price is read from
+ * the gate on the chain. Throws with the cause when the setting cannot be honoured.
+ */
+function relayGateFor(net: WalrusNetwork, envSource: EnvSource): RelayGateConfig | null {
+  const NET = net.toUpperCase()
+  const gateId = envSource[`VITE_ACCESS_GATE_ID_${NET}`]
+  if (!gateId) return null
+  // A malformed id is a setting fault, reported before the deployment lookup so the cause names the variable.
+  if (!isValidSuiObjectId(gateId)) throw new Error(`VITE_ACCESS_GATE_ID_${NET} is not a Sui object id: "${gateId}"`)
+  return relayGateConfig(net, { gateId, soulbound: envSource[`VITE_ACCESS_GATE_SOULBOUND_${NET}`] === 'true' })
+}
+
+/**
+ * Default relay tip ceiling (MIST) when `VITE_UPLOAD_RELAY_MAX_TIP_MIST` is unset: 0.005 SUI, the same ceiling as the Walrus Storage tool.
+ * The relay asks for its published tip; this only stops a relay that asks for more.
+ */
+export const DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST = 5_000_000
+
+/** The tip ceiling from `VITE_UPLOAD_RELAY_MAX_TIP_MIST`; a missing, non-positive or unparseable value is the default. */
+export function uploadRelayMaxTipMist(envSource: EnvSource = env): number {
+  const parsed = Number(envSource.VITE_UPLOAD_RELAY_MAX_TIP_MIST)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_UPLOAD_RELAY_MAX_TIP_MIST
 }
 
 /** Walrus accepts 1..53 storage epochs per store/extend. */
@@ -85,7 +123,7 @@ export const DEFAULT_WALRUS_EPOCHS = 5
 
 /**
  * The storage lifetime in epochs from a raw `VITE_WALRUS_EPOCHS` value: a missing value is the
- * default; anything that is not an integer in 1..53 is an error (the publisher would refuse it).
+ * default; anything that is not an integer in 1..53 is an error (Walrus would refuse it).
  */
 export function parseWalrusEpochs(raw: string | undefined): { epochs: number; error: string | null } {
   if (raw === undefined || raw.trim() === '') return { epochs: DEFAULT_WALRUS_EPOCHS, error: null }
@@ -127,7 +165,14 @@ export interface SealConfig {
   servers: KeyServerConfig[]
   threshold: number
   custody: KeyCustody
-  walrusPublisher: string
+  /** The network as Walrus knows it, or null where Walrus storage does not exist (then `problem` is set). */
+  walrusNetwork: WalrusNetwork | null
+  /** The upload relay the ciphertext is stored through ('' where none applies). */
+  walrusRelay: string
+  /** The relay's public fallback host: an upload through it is never gated ('' where none applies). */
+  walrusPublicRelay: string
+  /** The relay's access gate, or null for an open relay (testnet without a gate setting). */
+  relayGate: RelayGateConfig | null
   walrusAggregator: string
   /** Storage epochs for the ciphertext (`VITE_WALRUS_EPOCHS`, default 5). Meaningless when `problem` is set. */
   walrusEpochs: number
@@ -148,7 +193,10 @@ export function configCause(c: {
   epochsError: string | null
   servers: readonly { weight?: number }[]
   threshold: number
-  walrusPublisher: string
+  /** Why the relay or its gate cannot be used (a host that is not https, a gate setting that cannot be honoured), or null. */
+  relayError: string | null
+  /** Whether a relay gate is configured. */
+  gated: boolean
 }): string | null {
   const NET = c.network.toUpperCase()
   if (c.rawCustody !== 'independent' && c.rawCustody !== 'operator') {
@@ -160,8 +208,10 @@ export function configCause(c: {
   }
   const threshold = thresholdError(c.threshold, c.servers)
   if (threshold) return `${threshold} (VITE_SEAL_THRESHOLD_${NET})`
-  if (!c.walrusPublisher) {
-    return `No Walrus publisher is configured for ${c.network}. Walrus runs no public mainnet publisher; set VITE_WALRUS_PUBLISHER_${NET} to an authenticated publisher.`
+  if (c.relayError) return c.relayError
+  // Mainnet stores only through the gated relay (D167, D168): an open relay would take uploads without the pass and its platform commission.
+  if (c.network === 'mainnet' && !c.gated) {
+    return `VITE_ACCESS_GATE_ID_${NET} is not set: on mainnet Sealed Storage stores only through the gated upload relay (the gate the Walrus Storage tool uses).`
   }
   return null
 }
@@ -190,15 +240,28 @@ export function sealConfig(net: string, envSource: EnvSource = env): SealConfig 
   const rawCustody = netEnv('VITE_SEAL_KEY_CUSTODY') ?? 'independent'
   const custody: KeyCustody = rawCustody === 'operator' ? 'operator' : 'independent'
 
-  const walrus = own(WALRUS_DEFAULTS, net)
   const lifetime = parseWalrusEpochs(envSource.VITE_WALRUS_EPOCHS)
-  const walrusPublisher = netEnv('VITE_WALRUS_PUBLISHER') || walrus?.publisher || ''
-  // No recorded deployment is the plain "not available on <network>" (nothing is wrong); a deployment this site cannot serve is a
-  // configuration fault, which a person reads as "not available right now" while the cause goes to the console.
-  const problemCause = seal
-    ? configCause({ network: net, rawCustody, epochsError: lifetime.error, servers, threshold, walrusPublisher })
-    : null
-  const problem = !seal ? notAvailableOn(net) : problemCause ? notAvailableNow(net) : null
+  // The relay and its gate: a fault here is a setting this site cannot serve, kept as the cause rather than thrown.
+  const walrusNetwork = walrusNetworkOf(net)
+  let walrusRelay = ''
+  let relayGate: RelayGateConfig | null = null
+  let relayError: string | null = null
+  if (walrusNetwork) {
+    walrusRelay = relayHostFor(walrusNetwork, envSource)
+    try {
+      requireHttpsHost(walrusRelay, `VITE_WALRUS_RELAY_${NET}`)
+      relayGate = relayGateFor(walrusNetwork, envSource)
+    } catch (e) {
+      relayError = errorMessage(e)
+    }
+  }
+  // No recorded deployment (or no Walrus on this network) is the plain "not available on <network>" (nothing is wrong); a deployment this
+  // site cannot serve is a configuration fault, which a person reads as "not available right now" while the cause goes to the console.
+  const problemCause =
+    seal && walrusNetwork
+      ? configCause({ network: net, rawCustody, epochsError: lifetime.error, servers, threshold, relayError, gated: relayGate !== null })
+      : null
+  const problem = !seal || !walrusNetwork ? notAvailableOn(net) : problemCause ? notAvailableNow(net) : null
 
   return {
     network: net,
@@ -207,8 +270,11 @@ export function sealConfig(net: string, envSource: EnvSource = env): SealConfig 
     servers,
     threshold,
     custody,
-    walrusPublisher,
-    walrusAggregator: netEnv('VITE_WALRUS_AGGREGATOR') || walrus?.aggregator || '',
+    walrusNetwork,
+    walrusRelay,
+    walrusPublicRelay: walrusNetwork ? PUBLIC_WALRUS_RELAY_HOSTS[walrusNetwork] : '',
+    relayGate,
+    walrusAggregator: netEnv('VITE_WALRUS_AGGREGATOR') || own(WALRUS_AGGREGATORS, net) || '',
     walrusEpochs: lifetime.epochs,
     problem,
     problemCause,
@@ -243,8 +309,8 @@ watch(
 )
 
 /**
- * Largest ciphertext the app sends to the publisher. Public publishers cap requests at 10 MiB;
- * a deployment with its own publisher may allow more via VITE_WALRUS_MAX_UPLOAD_BYTES.
+ * Largest ciphertext the app stores. The browser holds the file, its ciphertext and the encoded slivers in memory at once, so the default
+ * stays at 10 MiB; a deployment may allow more via VITE_WALRUS_MAX_UPLOAD_BYTES (the relay's own limit still applies).
  */
 export const WALRUS_MAX_UPLOAD_BYTES = Number(env.VITE_WALRUS_MAX_UPLOAD_BYTES || String(10 * 1024 * 1024))
 

@@ -45,6 +45,8 @@ export interface Setup {
   providers?: unknown[]
   /** Accept any pasted manifest as valid (the schema guard is tested on its own). */
   trustManifests?: boolean
+  /** The relay pass: `held` or `none` on a gated relay (a stand-in state), unset for the open relay the real composable gives with no gate. */
+  pass?: 'held' | 'none'
 }
 
 /** mountView(setup): mount the view with its wiring mocked; returns the wrapper and the controls a test needs. */
@@ -58,7 +60,10 @@ export async function mountView(setup: Setup = { network: 'testnet', address: '0
     custody: setup.custody ?? 'independent',
     threshold: 2,
     walrusEpochs: 5,
-    walrusPublisher: `https://publisher.${n}.example`,
+    walrusNetwork: n === 'testnet' || n === 'mainnet' ? n : null,
+    walrusRelay: `https://relay.${n}.example`,
+    walrusPublicRelay: `https://public-relay.${n}.example`,
+    relayGate: null,
     walrusAggregator: `https://aggregator.${n}.example`,
     seal: setup.problem ? null : { originalId: '0x1', publishedAt: '0x1', policyConfigId: '0x2' },
   })
@@ -89,6 +94,47 @@ export async function mountView(setup: Setup = { network: 'testnet', address: '0
     resealCiphertext,
   }))
   vi.doMock('../../src/walrus.js', () => ({ storeBlob, readBlob }))
+  // A gated relay: a stand-in pass state (the kit's own state is tested in walrus-storage-kit), provided and injected as the real one is.
+  const purchase = vi.fn()
+  if (setup.pass) {
+    const { provide, inject, shallowRef } = await import('vue')
+    const state = {
+      gateConfigured: true,
+      gate: { gateId: '0xgate' },
+      hasAccess: ref(setup.pass === 'held'),
+      nftId: ref('0xnft'),
+      singleUse: ref(false),
+      // Terms as the chain would give them, so the prompt's button is enabled.
+      terms: ref({
+        network: 'testnet',
+        gateId: '0xgate',
+        priceMist: 5_000_000n,
+        operator: { address: '0xop', mist: 4_000_000n },
+        platform: { address: '0xplat', mist: 1_000_000n },
+        paused: false,
+        soulbound: false,
+        defaultUses: 10n,
+      }),
+      termsError: ref(null),
+      termsLoading: ref(false),
+      purchaseError: ref(null),
+      loadTerms: vi.fn(),
+    }
+    const access = {
+      // A shallow ref, as the real composable's computed: the refs inside the state stay refs.
+      state: shallowRef(state),
+      checking: ref(false),
+      needsPass: computed(() => !state.hasAccess.value),
+      purchasing: ref(false),
+      purchase,
+      refresh: vi.fn(),
+    }
+    vi.doMock('../../src/composables/useRelayAccess.js', () => ({
+      createRelayAccess: () => access,
+      provideRelayAccess: (a: unknown) => provide('relay-access', a),
+      useRelayAccess: () => inject('relay-access'),
+    }))
+  }
   vi.doMock('../../src/sealed-content.js', () => ({ discoverSealedContent, gateOperatorsFor }))
   if (setup.trustManifests) {
     vi.doMock('../../src/manifest-guard.js', () => ({
@@ -119,6 +165,7 @@ export async function mountView(setup: Setup = { network: 'testnet', address: '0
     decrypt,
     storeBlob,
     readBlob,
+    purchase,
     gateOperatorsFor,
     discoverSealedContent,
     signAndExecute,

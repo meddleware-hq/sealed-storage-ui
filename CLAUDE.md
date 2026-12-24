@@ -24,13 +24,15 @@ and later decrypt it if the on-chain policy allows.
   independent key servers (config-supplied). This app never holds key material. We deliberately do
   not run our own key server: it would let us decrypt users' data (workspace
   `docs/architecture/ADR-0002-seal-key-servers.md`, which also covers the mainnet options).
-- **Storage is opaque HTTP.** Ciphertext is stored/read via the Walrus HTTP publisher/aggregator
-  (`src/walrus.ts`, a thin wrapper over `@meddleware/walrus-storage-client/http`) — no `@mysten/walrus`
-  SDK, no wasm. Routing uploads through the Meddleware relay
-  (to capture tip/commission) is a documented future enhancement.
+- **Stored through the upload relay, paid by the person (D167, D211; workspace FU-0246).** `storeBlob` (`src/walrus.ts`) runs
+  walrus-storage-client's `runBlobUpload` (`/flow`): encode, register (the person's wallet signs, so the `Blob` object is theirs), upload
+  through the relay with its tip, certify. The wallet pays the fees and the tip in SUI and the storage in WAL; the platform pays nothing and
+  runs no publisher. Where the relay is gated (`VITE_ACCESS_GATE_ID_{NET}`, required on mainnet) storing spends one use of a relay pass
+  (walrus-storage-kit's `useGatedUpload`), and the Confirm step offers to buy one first (`useRelayAccess`). The `@mysten/walrus` wasm is
+  imported as a URL and loaded only when a person stores (CSP profile `chain-wasm`). Reading back stays plain HTTP from an aggregator.
 - **Wallet-agnostic + shared.** Wallet access goes through `src/wallet.ts`, a thin shim over the
   shared `@meddleware/wallet-adapter` singleton (client and executor for the selected network). The wallet is needed
-  only to decrypt (sign the SessionKey personal message) and to publish a discovery pointer. The
+  to store (register and certify the blob, pay for it), to decrypt (sign the SessionKey personal message) and to publish a discovery pointer. The
   singleton means that when `SealedStorageView` is embedded in the dashboard alongside other tool views,
   they all share one connection. Do not reintroduce a local wallet-standard implementation.
   Declare `@meddleware/wallet-adapter` as a peerDependency (`>=0.0.12 <0.2.0`, plus a devDependency):
@@ -45,7 +47,9 @@ and later decrypt it if the on-chain policy allows.
 | `src/seal.ts` | Per-network `registry` + lazy `SealController` (`originalId` / `publishedAt` from `deployments`) |
 | `src/sealed-content.ts` | `discoverSealedContent` over sealed-storage-client `listSealedContent` (optional indexer) |
 | `src/wallet.ts` | `createToolWallet({ requiredFeatures: ['sui:signPersonalMessage', 'sui:signTransaction'] })`: `useWallet` / `getSuiClient` / `signPersonalMessage` / `signAndExecute` |
-| `src/walrus.ts` | `storeBlob` (returns blob id + `endEpoch`) / `readBlob` over walrus-storage-client `/http`; take the config an operation started with |
+| `src/walrus.ts` | `storeBlob` (through the relay with `runBlobUpload`; returns the blob id, the `Blob` object id and its `endEpoch`, read back best effort with `fetchOwnedWalrusBlobs`) / `readBlob` (aggregator, `/http`); both take the config an operation started with |
+| `src/composables/useRelayAccess.ts` | The relay pass, per network (walrus-storage-kit's `useAccessGate` on `activeConfig.relayGate`): whether one is needed, buying one, checking again after a store. Provided by the view, used by Encrypt and Re-seal |
+| `src/components/StorageCostNotice.vue` | What storing costs and who pays (the wallet: SUI fees and tip, WAL storage, a pass use where gated), shown before Encrypt & store and Re-seal |
 | `src/composables/useOperation.ts` | The one operation a view runs at a time (progress, failure), shared by the panels through `provide`/`inject`. Binds it to the network/account it started on (web-utils `createOperationScope`): the view invalidates it on a switch and every `await` in a task is followed by `isCurrent()` |
 | `src/composables/useGateSuggestions.ts` | The gates the wallet administers, asked again on a change of account, network or provider (an older answer is ignored) |
 | `src/lib/params.ts` | The policy parameters from a form (`encryptParams`, `decryptParams`): one definition of "required" for Encrypt, Decrypt and Re-seal |
@@ -55,18 +59,18 @@ and later decrypt it if the on-chain policy allows.
 | `src/components/ConfirmSummary.vue`, `ManifestResult.vue`, `GateIdPicker.vue`, `PolicyField.vue` | The Confirm step (and the gate owner read), the manifest + lifetime + publish, a gate id (picker or typed), one policy field by kind |
 | `src/index.ts` | Library entry — exports `SealedStorageView` for the dashboard to render inline |
 | `src/App.vue` | Standalone shell only: `AppToolShell` (title and the company mark, docs/dev links) with the network badge in its `actions` slot, around `<SealedStorageView>` |
-| `src/e2e.ts`, `src/e2e-data.ts`, `src/e2e-controller.ts` | End-to-end build only (`--mode e2e`): the mock wallet and a stub chain with two gates; the Seal controller is swapped for a stand-in by a Vite alias (`vite.config.ts`), because sealing for real needs a live committee. `main.ts` loads `e2e.ts` behind two static conditions, so no other build contains any of it |
+| `src/e2e.ts`, `src/e2e-data.ts`, `src/e2e-controller.ts`, `src/e2e-walrus-flow.ts`, `src/e2e-walrus.ts` | End-to-end build only (`--mode e2e`): the mock wallet and a stub chain with two gates; the Seal controller and the upload (`runBlobUpload`, and the end-epoch read) are swapped for stand-ins by Vite aliases (`vite.config.ts`), because sealing and storing for real need a live committee, a funded wallet and storage nodes. `main.ts` loads `e2e.ts` behind two static conditions, so no other build contains any of it |
 
 ## End-to-end build
 
 `npm run build:e2e` (`VITE_E2E=1 vite build --mode e2e`) is what `npm run test:e2e` serves: the mock wallet shows up in the wallet dialog like an extension, the
-stub chain holds two gates the account administers, the stand-in controller "seals" and "unseals" without key servers, and the specs answer the Walrus
-publisher and aggregator in the page. So every step of every tab is checked and photographed offline, including the sealed result and the decrypt download.
+stub chain holds two gates the account administers, the stand-in controller "seals" and "unseals" without key servers, the stand-in upload "stores"
+(reporting each phase, the `Blob` object and its end epoch), and the specs answer the Walrus aggregator in the page. So every step of every tab is checked and photographed offline, including the sealed result and the decrypt download.
 `vite.config.ts` (`meddlewareApp`) refuses `VITE_E2E` in any other mode.
 
 ## Shared tooling
 
-`@meddleware/frontend-config` supplies the Vite and Vitest configuration (`meddlewareApp`, `vueTestConfig`), the tsconfig base, and the `mw-*` bins: `mw-audit-gate`, `mw-third-party-licenses`, `mw-check-csp-inline` (`npm run check:csp`, also in the Dockerfile) and `mw-sync` (`npx mw-sync --check` in CI keeps dependabot.yml, .dockerignore, the postcss/stylelint configs, the audit allowlist and the Dockerfile CSP equal to the `chain` profile; `--write` repairs them). The `"meddleware"` key in package.json declares the kind, CSP profile and Lighthouse use. `meddlewareApp({ name: 'Sealed Storage' })` also emits the brand icon set (favicon, apple-touch-icon, 192/512 icons, `site.webmanifest`) and injects the links, so the app keeps no `public/favicon.*` and no icon `<link>` (`mw-sync --check` fails on the former); `tests/dist.test.ts` (run in CI after the build with `REQUIRE_DIST=1`) checks the icon set, that no font file, font host or third-party load is in `dist/`, and that every origin named is this site, an explorer or a Sui/Seal/Walrus endpoint. The only app-specific part of `vite.config.ts` is the e2e stand-in alias for the Seal controller (mode **and** flag).
+`@meddleware/frontend-config` supplies the Vite and Vitest configuration (`meddlewareApp`, `vueTestConfig`), the tsconfig base, and the `mw-*` bins: `mw-audit-gate`, `mw-third-party-licenses`, `mw-check-csp-inline` (`npm run check:csp`, also in the Dockerfile) and `mw-sync` (`npx mw-sync --check` in CI keeps dependabot.yml, .dockerignore, the postcss/stylelint configs, the audit allowlist and the Dockerfile CSP equal to the `chain-wasm` profile; `--write` repairs them). The `"meddleware"` key in package.json declares the kind, CSP profile and Lighthouse use. `meddlewareApp({ name: 'Sealed Storage' })` also emits the brand icon set (favicon, apple-touch-icon, 192/512 icons, `site.webmanifest`) and injects the links, so the app keeps no `public/favicon.*` and no icon `<link>` (`mw-sync --check` fails on the former); `tests/dist.test.ts` (run in CI after the build with `REQUIRE_DIST=1`) checks the icon set, that no font file, font host or third-party load is in `dist/`, and that every origin named is this site, an explorer or a Sui/Seal/Walrus endpoint. The only app-specific part of `vite.config.ts` is the e2e stand-in aliases for the Seal controller and the upload (mode **and** flag).
 
 ## Dual app + library
 
@@ -83,7 +87,7 @@ The network is wallet-adapter's shared runtime selector (the standalone `main.ts
 - a `sealed_storage` deployment recorded for the network (in sealed-storage-client's `deployments`);
 - key servers (testnet: the client's `SEAL_COMMITTEES.testnet`; mainnet: this app's defaults until the client's record has them; or `VITE_SEAL_SERVER_OBJECT_IDS_{NET}`);
 - a valid threshold;
-- a Walrus publisher (sealing stores the ciphertext).
+- a Walrus network and an upload relay (sealing stores the ciphertext); on mainnet also the relay's gate (`VITE_ACCESS_GATE_ID_MAINNET`).
 
 Otherwise the view shows the reason and disables sealing. What a person reads is plain (words in
 `src/availability.ts`): "not available on <network>" where no deployment is recorded (and the networks that have one
@@ -98,15 +102,17 @@ Mainnet specifics (2026-09-29, workspace grounding log D4):
   decrypt and one may be down. `config.ts` never configures an API key; a test enforces it.
 - `VITE_SEAL_KEY_CUSTODY_{NET}=operator` marks the self-hosted fallback (Meddleware could decrypt;
   the setting's value keeps its name); the view then shows that notice. Any other value than `independent`/`operator` disables sealing.
-- There is no default mainnet Walrus publisher; a network that has a deployment but no publisher
-  reports itself unavailable (cause in the console) until `VITE_WALRUS_PUBLISHER_MAINNET` names an
-  authenticated publisher. A network with no recorded deployment says so, whatever the settings.
+- Mainnet stores only through the gated upload relay (D211): a mainnet build without `VITE_ACCESS_GATE_ID_MAINNET` reports itself
+  unavailable (cause in the console). A network with no recorded deployment says so, whatever the settings.
 - A threshold outside `[1, total server weight]` disables sealing on that network with the reason.
 
 ## Storage and discovery safety
 
-- Publisher uploads are `permanent=true`, use `send_object_to=<connected address>` (the user owns
-  the `Blob` object), are capped at `VITE_WALRUS_MAX_UPLOAD_BYTES`, require https and time out.
+- Uploads are permanent (`deletable: false`), registered by the connected wallet (the person owns the `Blob` object), capped at
+  `VITE_WALRUS_MAX_UPLOAD_BYTES`, sent to an https relay only, and the relay's tip is capped (`VITE_UPLOAD_RELAY_MAX_TIP_MIST`). An upload
+  that landed but was not certified is kept in `localStorage` (`savePendingCertify`) so the Walrus Storage tool can certify it later.
+- A gated relay is never used without a pass: `storeBlob` refuses first ("Storing needs a relay pass"), so no registration is paid for
+  that the relay would then turn away.
 - Reads use `strict_consistency_check=true`.
 - Discovery is sealed-storage-client's `listSealedContent`: `SealedContentPublished` decoded from BCS at the
   deployment's original id, newest first with a page budget, gate ids compared normalised; from

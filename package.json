@@ -46,7 +46,7 @@
     "check:licenses": "mw-third-party-licenses --check",
     "shots": "SHOTS=1 playwright test",
     "lhci": "npm run build && lhci autorun",
-    "check:bundle": "check-prod-bundle dist --also 'e2e session key'",
+    "check:bundle": "check-prod-bundle dist --also 'e2e session key' --also 'e2e stand-in certificate'",
     "check:csp": "mw-check-csp-inline @Dockerfile dist"
   },
   "publishConfig": {
@@ -58,9 +58,12 @@
     "@meddleware/sealed-storage-client": "^0.0.33",
     "@meddleware/ui": "^0.1.52",
     "@meddleware/walrus-storage-client": "^0.0.42",
+    "@meddleware/walrus-storage-kit": "^0.1.49",
     "@meddleware/web-utils": "^0.0.10",
     "@mysten/sui": "^3.1.1",
     "@mysten/wallet-standard": "^0.22.4",
+    "@mysten/walrus": "^2.0.6",
+    "@mysten/walrus-wasm": "~0.3.1",
     "vue": "^3.5.43"
   },
   "peerDependencies": {
@@ -114,7 +117,7 @@
   },
   "meddleware": {
     "kind": "app",
-    "csp": "chain",
+    "csp": "chain-wasm",
     "lhci": true
   }
 }

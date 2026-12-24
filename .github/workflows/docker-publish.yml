@@ -90,6 +90,8 @@ jobs:
           cache-from: type=gha,scope=amd64-public
           cache-to: type=gha,scope=amd64-public,mode=max
           # The build-time configuration baked into the public bundle (public values only; documented in .env.example and checked against the Dockerfile by tests/env-example.test.ts).
+          # The relay, its gate and the tip cap decide where storing goes and what it may cost (FU-0246): unset, testnet uses the public relay
+          # and mainnet reports itself unavailable, so a forgotten variable never stores through a relay nobody chose.
           build-args: |
             VITE_NETWORK=${{ vars.VITE_NETWORK || 'testnet' }}
             VITE_SEAL_SERVER_OBJECT_IDS_TESTNET=${{ vars.VITE_SEAL_SERVER_OBJECT_IDS_TESTNET || secrets.VITE_SEAL_SERVER_OBJECT_IDS_TESTNET }}
@@ -100,6 +102,13 @@ jobs:
             VITE_SEAL_THRESHOLD_MAINNET=${{ vars.VITE_SEAL_THRESHOLD_MAINNET }}
             VITE_SEAL_KEY_CUSTODY_MAINNET=${{ vars.VITE_SEAL_KEY_CUSTODY_MAINNET }}
             VITE_INDEXER_URL=${{ vars.VITE_INDEXER_URL }}
+            VITE_WALRUS_RELAY_TESTNET=${{ vars.VITE_WALRUS_RELAY_TESTNET }}
+            VITE_WALRUS_RELAY_MAINNET=${{ vars.VITE_WALRUS_RELAY_MAINNET }}
+            VITE_ACCESS_GATE_ID_TESTNET=${{ vars.VITE_ACCESS_GATE_ID_TESTNET }}
+            VITE_ACCESS_GATE_ID_MAINNET=${{ vars.VITE_ACCESS_GATE_ID_MAINNET }}
+            VITE_ACCESS_GATE_SOULBOUND_TESTNET=${{ vars.VITE_ACCESS_GATE_SOULBOUND_TESTNET }}
+            VITE_ACCESS_GATE_SOULBOUND_MAINNET=${{ vars.VITE_ACCESS_GATE_SOULBOUND_MAINNET }}
+            VITE_UPLOAD_RELAY_MAX_TIP_MIST=${{ vars.VITE_UPLOAD_RELAY_MAX_TIP_MIST }}
 
   # The arm64 build, on an arm64 runner.
   build-docker-arm64-public:
@@ -149,6 +158,8 @@ jobs:
           cache-from: type=gha,scope=arm64-public
           cache-to: type=gha,scope=arm64-public,mode=max
           # The same arguments as the amd64 build (the build inputs are public values only), so both architectures carry the same bundle.
+          # The relay, its gate and the tip cap decide where storing goes and what it may cost (FU-0246): unset, testnet uses the public relay
+          # and mainnet reports itself unavailable, so a forgotten variable never stores through a relay nobody chose.
           build-args: |
             VITE_NETWORK=${{ vars.VITE_NETWORK || 'testnet' }}
             VITE_SEAL_SERVER_OBJECT_IDS_TESTNET=${{ vars.VITE_SEAL_SERVER_OBJECT_IDS_TESTNET || secrets.VITE_SEAL_SERVER_OBJECT_IDS_TESTNET }}
@@ -159,6 +170,13 @@ jobs:
             VITE_SEAL_THRESHOLD_MAINNET=${{ vars.VITE_SEAL_THRESHOLD_MAINNET }}
             VITE_SEAL_KEY_CUSTODY_MAINNET=${{ vars.VITE_SEAL_KEY_CUSTODY_MAINNET }}
             VITE_INDEXER_URL=${{ vars.VITE_INDEXER_URL }}
+            VITE_WALRUS_RELAY_TESTNET=${{ vars.VITE_WALRUS_RELAY_TESTNET }}
+            VITE_WALRUS_RELAY_MAINNET=${{ vars.VITE_WALRUS_RELAY_MAINNET }}
+            VITE_ACCESS_GATE_ID_TESTNET=${{ vars.VITE_ACCESS_GATE_ID_TESTNET }}
+            VITE_ACCESS_GATE_ID_MAINNET=${{ vars.VITE_ACCESS_GATE_ID_MAINNET }}
+            VITE_ACCESS_GATE_SOULBOUND_TESTNET=${{ vars.VITE_ACCESS_GATE_SOULBOUND_TESTNET }}
+            VITE_ACCESS_GATE_SOULBOUND_MAINNET=${{ vars.VITE_ACCESS_GATE_SOULBOUND_MAINNET }}
+            VITE_UPLOAD_RELAY_MAX_TIP_MIST=${{ vars.VITE_UPLOAD_RELAY_MAX_TIP_MIST }}
 
   # Join the two images into one multi-architecture manifest, scan it, sign it and attest it; this is the image that is released.
   merge-docker-public:
