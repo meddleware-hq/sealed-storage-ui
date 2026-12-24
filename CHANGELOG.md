@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.0.63] - 2026-12-24
+
 ### Changed
 
 - Storing goes through the Walrus upload relay and is paid from the person's own wallet (workspace FU-0246, D167, D211): the wallet registers and certifies the blob, so the `Blob` object is theirs, and pays the network fees and the relay's tip in SUI and the storage in WAL. The platform pays for nobody's storage and runs no publisher. The Confirm step and Re-seal say what storing costs and that the wallet asks for each approval.
