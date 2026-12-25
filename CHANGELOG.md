@@ -3,7 +3,9 @@
 All notable changes to `@meddleware/sealed-storage-ui` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.0.64] - 2026-12-25
+
+- Dependencies: @meddleware/sealed-storage-client ^0.0.34, @meddleware/walrus-storage-client ^0.0.43 and @meddleware/walrus-storage-kit ^0.1.50 (the current releases; no API change).
 
 ## [0.0.63] - 2026-12-24
 
